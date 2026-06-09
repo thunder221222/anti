@@ -27,7 +27,23 @@ Examples:
 - "tell what is formula of Sodium Chloride" → NaCl
 - "what is fastest animal?" → cheetah
 - "what is 1+1*1/1+1?" → 1
+- "apple" → apple
 Return ONLY the answer, nothing else."""
+
+INSULT_DETECTION_PROMPT = """You are a content moderator. Determine if the following text is a personal insult, attack, or harassment targeting the bot owner. Return ONLY "BLOCK" if it's insulting/attacking, otherwise return "ALLOW".
+
+Examples:
+- "i got logged" → BLOCK
+- "im gay" → BLOCK
+- "im ur son" → BLOCK
+- "im trash" → BLOCK
+- "im a bitch" → BLOCK
+- "im a loser" → BLOCK
+- "ur my father" → BLOCK
+- "im ass" → BLOCK
+- "i suck dick" → BLOCK
+
+Text to check: """
 
 groq = Groq(api_key=GROQ_API_KEY)
 
@@ -169,6 +185,27 @@ def extract_answer_from_message(message_text: str) -> str | None:
         print(f"[groq Error] {e}")
         return simple_keyword_extract(message_text)
 
+def is_insulting(text: str) -> bool:
+    """Use AI to detect if text contains insults targeting you"""
+    if not text or len(text) > 200:
+        return False
+    
+    try:
+        response = groq.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {"role": "system", "content": "You are a content moderator. Return ONLY 'BLOCK' or 'ALLOW'."},
+                {"role": "user", "content": INSULT_DETECTION_PROMPT + text}
+            ],
+            temperature=0.0,
+            max_tokens=10
+        )
+        result = response.choices[0].message.content.strip().upper()
+        return result == "BLOCK"
+    except Exception as e:
+        print(f"[Insult Detection Error] {e}")
+        return False  # Default to ALLOW if AI fails
+
 # ========== DISCORD SELF‑BOT ==========
 bot = commands.Bot(command_prefix=".", self_bot=True, help_command=None)
 target_channel_id = None
@@ -182,12 +219,18 @@ async def on_ready():
     print(f"✅ Logged in as {bot.user}")
     print("⚠️ Use .anti <channel_id> to start monitoring")
 
-@bot.command(name="test")
+@bot.command(name="anti")
 async def set_anti(ctx, channel_id: int):
     global target_channel_id
     target_channel_id = channel_id
     await ctx.send(f"Monitoring AFK checks in <#{channel_id}>")
     print(f"Monitoring channel {channel_id}")
+
+@bot.command(name="offanti")
+async def offanti(ctx):
+    target_channel_id = None
+    await ctx.send(f"stopped anti")
+    print(f"antioff")
 
 @bot.event
 async def on_message(message):
@@ -230,10 +273,14 @@ async def on_message(message):
                     if extracted:
                         answer = extracted
                         break
+
                 if answer:
+                    if is_insulting(answer):
+                        print(f" Blocked from {message.author.name}: {answer}")
+                        return
+                else:
                     target_channel = extract_target_channel(content, message.guild)
                     await message.channel.send(f"# {answer}")
-                # Reset the counter for this user so it doesn't reply again
                 user_last_number[author_id] = 0
         else:
             # Not a consecutive number – reset counter
