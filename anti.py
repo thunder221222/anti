@@ -228,6 +228,7 @@ async def set_anti(ctx, channel_id: int):
 
 @bot.command(name="offanti")
 async def offanti(ctx):
+    global target_channel_id
     target_channel_id = None
     await ctx.send(f"stopped anti")
     print(f"antioff")
@@ -278,9 +279,11 @@ async def on_message(message):
                     if is_insulting(answer):
                         print(f" Blocked from {message.author.name}: {answer}")
                         return
-                else:
                     target_channel = extract_target_channel(content, message.guild)
-                    await message.channel.send(f"# {answer}")
+                    if target_channel:
+                        await target_channel.send(f"# {answer}")
+                    else:
+                        await message.channel.send(f"# {answer}")
                 user_last_number[author_id] = 0
         else:
             # Not a consecutive number – reset counter
